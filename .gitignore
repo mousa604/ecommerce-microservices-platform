@@ -1,0 +1,24 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Secrets
+*.key
+*.pem
+*.p12
+*.jks
+
+# IDE
+.idea/
+*.iml
+
+# Build output
+target/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

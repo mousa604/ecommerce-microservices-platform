@@ -138,21 +138,46 @@ public class InventoryService {
     // RESERVE STOCK
     // =====================================
 
+
     @Transactional
     public ReservationResponse reserveStock(ReserveRequest request) {
 
+        // 1. Normalize reservation items.
         Map<Long, Integer> requestedItems =
                 normalizeItems(request.items());
 
-        // Idempotency check
-        var existing = reservationRepository.findByReservationKey(
-                request.reservationKey()
+        // 2. Ensure a reservation record exists.
+        int inserted = reservationRepository.ensureReservationExists(
+                request.reservationKey(),
+                ReservationStatus.ACTIVE.name()
         );
 
-        if (existing.isPresent()) {
+        // 3. Lock the reservation record.
+        StockReservation reservation =
+                reservationRepository.findByReservationKey(
+                        request.reservationKey()
+                ).orElseThrow();
 
-            StockReservation reservation = existing.get();
+        // 4. Handle an existing reservation.
+        if (inserted == 0) {
 
+            // The reservation was cancelled before it could be created.
+            if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Reservation was already cancelled"
+                );
+            }
+
+            // A released reservation cannot be reserved again.
+            if (reservation.getStatus() == ReservationStatus.RELEASED) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Reservation was already released"
+                );
+            }
+
+            // Check that the same key is not reused with different items.
             if (!toQuantityMap(reservation).equals(requestedItems)) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
@@ -160,22 +185,21 @@ public class InventoryService {
                 );
             }
 
+            // Return the existing reservation (ACTIVE or COMMITTED).
             return toReservationResponse(reservation);
         }
 
-        StockReservation reservation = new StockReservation(
-                request.reservationKey()
-        );
-
+        // 5. Add requested items to the newly created reservation.
         requestedItems.forEach((productId, quantity) ->
                 reservation.addItem(
                         new StockReservationItem(productId, quantity)
                 )
         );
 
-        // Save reservation and its items first.
+        // 6. Save reservation and its items first.
         reservationRepository.saveAndFlush(reservation);
 
+        // 7. Reserve stock for each product.
         // Process product IDs in a stable order to reduce deadlock risk.
         for (Map.Entry<Long, Integer> item : requestedItems.entrySet()) {
 
@@ -191,6 +215,7 @@ public class InventoryService {
                 );
             }
 
+            // 8. Record the stock movement.
             movementRepository.save(
                     new StockMovement(
                             item.getKey(),
@@ -202,22 +227,51 @@ public class InventoryService {
             );
         }
 
-        return toReservationResponse(reservation);
+        // 9. Return the newly created reservation.
+        return new ReservationResponse(
+                reservation.getReservationKey(),
+                ReservationStatus.ACTIVE,
+                requestedItems.entrySet().stream()
+                        .map(e -> new ReservationItemResponse(
+                                e.getKey(),
+                                e.getValue()
+                        ))
+                        .toList()
+        );
     }
+
 
     // =====================================
     // RELEASE RESERVATION
     // =====================================
 
+
     @Transactional
     public ReservationResponse releaseReservation(String reservationKey) {
 
-        StockReservation reservation = getReservation(reservationKey);
+        // 1. Ensure a reservation record exists.
+        // If no reservation exists, create it with CANCELLED status.
+        reservationRepository.ensureReservationExists(
+                reservationKey,
+                ReservationStatus.CANCELLED.name()
+        );
 
+        // 2. Lock the reservation record.
+        StockReservation reservation =
+                reservationRepository.findByReservationKey(reservationKey)
+                        .orElseThrow();
+
+        // 3. If already cancelled, no stock was reserved.
+        if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            return toReservationResponse(reservation);
+        }
+
+        // 4. If already released, do not release stock again.
         if (reservation.getStatus() == ReservationStatus.RELEASED) {
             return toReservationResponse(reservation);
         }
 
+        // 5. A committed reservation cannot be released.
         if (reservation.getStatus() != ReservationStatus.ACTIVE) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -225,12 +279,15 @@ public class InventoryService {
             );
         }
 
-        // The stock UPDATE queries use clearAutomatically = true, which detaches
-        // `reservation`. Load the items and change the status BEFORE the first
-        // UPDATE so flushAutomatically persists the new status.
-        List<StockReservationItem> items = List.copyOf(reservation.getItems());
+        // 6. Copy items before bulk updates.
+        // The UPDATE queries use clearAutomatically = true.
+        List<StockReservationItem> items =
+                List.copyOf(reservation.getItems());
+
+        // 7. Change status before the first bulk UPDATE.
         reservation.changeStatus(ReservationStatus.RELEASED);
 
+        // 8. Release reserved stock.
         for (StockReservationItem item : items) {
 
             int updatedRows = inventoryRepository.releaseStock(
@@ -245,6 +302,7 @@ public class InventoryService {
                 );
             }
 
+            // 9. Record the stock movement.
             movementRepository.save(
                     new StockMovement(
                             item.getProductId(),
@@ -256,22 +314,33 @@ public class InventoryService {
             );
         }
 
+        // 10. Return the updated reservation.
         return toReservationResponse(reservation);
     }
+
 
     // =====================================
     // COMMIT RESERVATION
     // =====================================
 
+
     @Transactional
     public ReservationResponse commitReservation(String reservationKey) {
 
-        StockReservation reservation = getReservation(reservationKey);
+        // 1. Find and lock the reservation record.
+        StockReservation reservation =
+                reservationRepository.findByReservationKey(reservationKey)
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Reservation not found"
+                        ));
 
+        // 2. If already committed, return the existing result.
         if (reservation.getStatus() == ReservationStatus.COMMITTED) {
             return toReservationResponse(reservation);
         }
 
+        // 3. Only active reservations can be committed.
         if (reservation.getStatus() != ReservationStatus.ACTIVE) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -279,10 +348,14 @@ public class InventoryService {
             );
         }
 
-        // See releaseReservation: change the status before the first UPDATE.
-        List<StockReservationItem> items = List.copyOf(reservation.getItems());
+        // 4. Copy items before bulk updates.
+        List<StockReservationItem> items =
+                List.copyOf(reservation.getItems());
+
+        // 5. Change status before the first bulk UPDATE.
         reservation.changeStatus(ReservationStatus.COMMITTED);
 
+        // 6. Commit reserved stock.
         for (StockReservationItem item : items) {
 
             int updatedRows = inventoryRepository.commitStock(
@@ -297,6 +370,7 @@ public class InventoryService {
                 );
             }
 
+            // 7. Record the stock movement.
             movementRepository.save(
                     new StockMovement(
                             item.getProductId(),
@@ -308,6 +382,7 @@ public class InventoryService {
             );
         }
 
+        // 8. Return the updated reservation.
         return toReservationResponse(reservation);
     }
 
@@ -390,5 +465,13 @@ public class InventoryService {
                 reservation.getStatus(),
                 items
         );
+    }
+
+    @Transactional(readOnly = true)
+    public ReservationResponse getReservationDetails(String reservationKey) {
+
+        StockReservation reservation = getReservation(reservationKey);
+
+        return toReservationResponse(reservation);
     }
 }

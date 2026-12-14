@@ -1,5 +1,7 @@
 package com.mousamart.cartservice.service;
 
+import com.mousamart.cartservice.client.CatalogClient;
+import com.mousamart.cartservice.client.InventoryClient;
 import com.mousamart.cartservice.dto.CartDtos.*;
 import com.mousamart.cartservice.entity.Cart;
 import com.mousamart.cartservice.entity.CartItem;
@@ -8,6 +10,8 @@ import com.mousamart.cartservice.repository.CartRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -17,9 +21,17 @@ import java.util.List;
 public class CartService {
 
     private final CartRepository cartRepository;
+    private final CatalogClient catalogClient;
+    private final InventoryClient inventoryClient;
 
-    public CartService(CartRepository cartRepository) {
+    public CartService(
+            CartRepository cartRepository,
+            CatalogClient catalogClient,
+            InventoryClient inventoryClient) {
+
         this.cartRepository = cartRepository;
+        this.catalogClient = catalogClient;
+        this.inventoryClient = inventoryClient;
     }
 
     // Get current user's cart
@@ -40,6 +52,7 @@ public class CartService {
     public CartResponse addItem(
             String accountId,
             AddCartItemRequest request) {
+        validateProductIsPurchasable(request.productId());
 
         Cart cart = getOrCreateCart(accountId);
 
@@ -50,10 +63,11 @@ public class CartService {
                 .findFirst()
                 .orElse(null);
 
+
+        int newQuantity = 0;
         if (existingItem != null) {
 
-            int newQuantity =
-                    existingItem.getQuantity() + request.quantity();
+            newQuantity = existingItem.getQuantity() + request.quantity();
 
             if (newQuantity > 999) {
                 throw new ResponseStatusException(
@@ -61,15 +75,18 @@ public class CartService {
                         "Maximum quantity per product is 999"
                 );
             }
+            validateStockAvailable(request.productId(), newQuantity);
 
             existingItem.updateQuantity(newQuantity);
 
         } else {
+            validateStockAvailable(request.productId(), newQuantity);
 
             CartItem newItem = new CartItem(
                     request.productId(),
                     request.quantity()
             );
+
 
             cart.addItem(newItem);
         }
@@ -77,6 +94,36 @@ public class CartService {
         Cart savedCart = cartRepository.save(cart);
 
         return mapToResponse(savedCart);
+    }
+
+    private void validateProductIsPurchasable(Long productId) {
+
+        CatalogClient.ProductInfo product;
+
+        try {
+            product = catalogClient.getPublishedProduct(productId);
+
+        } catch (HttpClientErrorException.NotFound exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Product is not available for purchase",
+                    exception
+            );
+
+        } catch (RestClientException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Could not communicate with Catalog Service",
+                    exception
+            );
+        }
+
+        if (product == null || !"ACTIVE".equalsIgnoreCase(product.status())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Product is not available for purchase"
+            );
+        }
     }
 
     // Update item quantity
@@ -88,12 +135,55 @@ public class CartService {
         Cart cart = findCart(accountId);
 
         CartItem item = findCartItem(cart, productId);
+        validateStockAvailable(productId, request.quantity());
 
         item.updateQuantity(request.quantity());
 
         return mapToResponse(cartRepository.save(cart));
     }
 
+    // The requested TOTAL quantity must not exceed the available stock.
+    private void validateStockAvailable(Long productId, int requestedQuantity) {
+
+        InventoryClient.StockInfo stock;
+
+        try {
+            stock = inventoryClient.getStock(productId);
+
+        } catch (HttpClientErrorException.NotFound exception) {
+            // No inventory record = nothing in stock.
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Product is out of stock",
+                    exception
+            );
+
+        } catch (RestClientException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Could not communicate with Inventory Service",
+                    exception
+            );
+        }
+
+        int available = stock == null || stock.availableQuantity() == null
+                ? 0
+                : stock.availableQuantity();
+
+        if (available <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Product is out of stock"
+            );
+        }
+
+        if (requestedQuantity > available) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Requested quantity exceeds available stock (available: " + available + ")"
+            );
+        }
+    }
     // Remove one item
     public CartResponse removeItem(
             String accountId,

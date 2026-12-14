@@ -88,13 +88,18 @@ public class InventoryController {
 
     private void validateInternalKey(String suppliedKey) {
 
-        if (suppliedKey == null ||
-                !java.security.MessageDigest.isEqual(
-                        internalServiceKey.getBytes(
-                                java.nio.charset.StandardCharsets.UTF_8),
-                        suppliedKey.getBytes(
-                                java.nio.charset.StandardCharsets.UTF_8)
-                )) {
+        if (suppliedKey == null
+                || suppliedKey.isBlank()
+                || internalServiceKey == null
+                || internalServiceKey.isBlank()
+                || !java.security.MessageDigest.isEqual(
+                internalServiceKey.getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                ),
+                suppliedKey.getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                )
+        )) {
 
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
@@ -105,8 +110,11 @@ public class InventoryController {
 
     @PostMapping("/internal/v1/inventory/reservations")
     public ReservationResponse internalReserve(
-            @RequestHeader("X-Internal-Service-Key") String key,
-            @Valid @RequestBody ReserveRequest request) {
+            @RequestHeader(
+                    value = "X-Internal-Service-Key",
+                    required = false
+            ) String key,
+            @Valid @RequestBody ReserveRequest request) throws InterruptedException {
 
         validateInternalKey(key);
 
@@ -115,7 +123,10 @@ public class InventoryController {
 
     @PostMapping("/internal/v1/inventory/reservations/{reservationKey}/release")
     public ReservationResponse internalRelease(
-            @RequestHeader("X-Internal-Service-Key") String key,
+            @RequestHeader(
+                    value = "X-Internal-Service-Key",
+                    required = false
+            ) String key,
             @PathVariable String reservationKey) {
 
         validateInternalKey(key);
@@ -125,11 +136,27 @@ public class InventoryController {
 
     @PostMapping("/internal/v1/inventory/reservations/{reservationKey}/commit")
     public ReservationResponse internalCommit(
-            @RequestHeader("X-Internal-Service-Key") String key,
+            @RequestHeader(
+                    value = "X-Internal-Service-Key",
+                    required = false
+            ) String key,
             @PathVariable String reservationKey) {
 
         validateInternalKey(key);
 
         return inventoryService.commitReservation(reservationKey);
+    }
+
+    @GetMapping("/internal/v1/inventory/reservations/{reservationKey}")
+    public ReservationResponse internalGetReservation(
+            @RequestHeader(
+                    value = "X-Internal-Service-Key",
+                    required = false
+            ) String key,
+            @PathVariable String reservationKey) {
+
+        validateInternalKey(key);
+
+        return inventoryService.getReservationDetails(reservationKey);
     }
 }

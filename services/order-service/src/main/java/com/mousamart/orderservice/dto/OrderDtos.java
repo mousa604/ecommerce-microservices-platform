@@ -126,6 +126,7 @@ public final class OrderDtos {
     }
 
     public record OrderItemResponse(
+            Long id,
             Long productId,
             String productName,
             String sku,

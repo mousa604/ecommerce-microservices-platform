@@ -3,8 +3,11 @@ package com.mousamart.orderservice.service;
 import com.mousamart.orderservice.client.*;
 import com.mousamart.orderservice.dto.OrderDtos.*;
 import com.mousamart.orderservice.entity.*;
+import com.mousamart.orderservice.exception.InventoryServiceUnavailableException;
+import com.mousamart.orderservice.messaging.NotificationEventPublisher;
 import com.mousamart.orderservice.repository.OrderRepository;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,22 +27,27 @@ public class OrderService {
     private final CartClient cartClient;
     private final CatalogClient catalogClient;
     private final InventoryClient inventoryClient;
+    private final PaymentClient paymentClient;
 
     private final BigDecimal shippingFee;
+    private final NotificationEventPublisher notificationPublisher;
+
 
     public OrderService(
             OrderRepository orderRepository,
             CartClient cartClient,
             CatalogClient catalogClient,
-            InventoryClient inventoryClient,
+            InventoryClient inventoryClient, PaymentClient paymentClient,
             @Value("${app.order.default-shipping-fee:0.00}")
-            BigDecimal shippingFee) {
+            BigDecimal shippingFee, NotificationEventPublisher notificationPublisher) {
 
         this.orderRepository = orderRepository;
         this.cartClient = cartClient;
         this.catalogClient = catalogClient;
         this.inventoryClient = inventoryClient;
+        this.paymentClient = paymentClient;
         this.shippingFee = shippingFee;
+        this.notificationPublisher = notificationPublisher;
     }
 
     // Checkout
@@ -71,6 +79,26 @@ public class OrderService {
                         HttpStatus.CONFLICT,
                         "Idempotency key belongs to another account"
                 );
+            }
+
+            // Retry payment creation safely if checkout was interrupted.
+            if (oldOrder.getStatus() == OrderStatus.PENDING_PAYMENT) {
+
+                try {
+                    paymentClient.createPayment(
+                            oldOrder.getId(),
+                            oldOrder.getAccountId(),
+                            oldOrder.getTotalAmount(),
+                            oldOrder.getCurrency()
+                    );
+
+                } catch (RestClientException exception) {
+
+                    throw new ResponseStatusException(
+                            HttpStatus.SERVICE_UNAVAILABLE,
+                            "Order exists, but payment initialization is unavailable"
+                    );
+                }
             }
 
             return mapToResponse(oldOrder);
@@ -234,6 +262,8 @@ public class OrderService {
 
         savedOrder.setReservationKey(reservationKey);
 
+        savedOrder.setReservationKey(reservationKey);
+
         try {
 
             // 9. Reserve inventory
@@ -269,24 +299,58 @@ public class OrderService {
 
             savedOrder = orderRepository.saveAndFlush(savedOrder);
 
-        } catch (RestClientException exception) {
+            try {
 
-            savedOrder.updateStatus(
-                    OrderStatus.CANCELLED,
-                    SagaStatus.FAILED,
-                    "INVENTORY_RESERVATION_FAILED",
+                paymentClient.createPayment(
+                        savedOrder.getId(),
+                        savedOrder.getAccountId(),
+                        savedOrder.getTotalAmount(),
+                        savedOrder.getCurrency()
+                );
+
+            } catch (RestClientException exception) {
+
+                // Inventory remains reserved.
+                // A retry with the same Idempotency-Key can initialize payment.
+
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Order created and inventory reserved, but payment initialization failed"
+                );
+            }
+
+
+    } catch (InventoryServiceUnavailableException ex) {
+
+        compensateFailedReservation(
+                savedOrder,
+                reservationKey,
+                "Inventory service is unavailable"
+        );
+
+        throw new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Inventory service is currently unavailable",
+                ex
+        );
+
+        } catch (RestClientException ex) {
+
+            compensateFailedReservation(
+                    savedOrder,
+                    reservationKey,
                     "Inventory reservation failed"
             );
 
-            orderRepository.saveAndFlush(savedOrder);
-
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Unable to reserve inventory"
+                    "Unable to reserve inventory",
+                    ex
             );
         }
 
-        // 11. Clear cart after successful reservation.
+
+    // 11. Clear cart after successful reservation.
         // Failure to clear the cart must not cancel an existing order.
         try {
             cartClient.clearCart(accessToken);
@@ -295,6 +359,42 @@ public class OrderService {
         }
 
         return mapToResponse(savedOrder);
+    }
+
+    private void compensateFailedReservation(
+            Order order,
+            String reservationKey,
+            String failureReason
+    ) {
+
+        try {
+
+            // 1. Try to release inventory.
+            inventoryClient.release(reservationKey);
+
+            // 2. Compensation succeeded.
+            order.updateStatus(
+                    OrderStatus.CANCELLED,
+                    SagaStatus.FAILED,
+                    "INVENTORY_COMPENSATED",
+                    failureReason
+            );
+
+            orderRepository.saveAndFlush(order);
+
+        } catch (RestClientException exception) {
+
+            // 3. Compensation result is unknown or failed.
+            order.updateStatus(
+                    OrderStatus.PENDING,
+                    SagaStatus.COMPENSATION_PENDING,
+                    "INVENTORY_COMPENSATION_PENDING",
+                    "Inventory release could not be confirmed: " + failureReason
+            );
+
+            orderRepository.saveAndFlush(order);
+
+        }
     }
 
     // Get one order
@@ -363,6 +463,7 @@ public class OrderService {
                         "PAYMENT_CONFIRMED",
                         null
                 );
+                notificationPublisher.orderConfirmed(order);
 
             } else {
 
@@ -376,6 +477,9 @@ public class OrderService {
                                 ? request.reason()
                                 : "Payment failed"
                 );
+                notificationPublisher.paymentFailed(
+                        order,
+                        request.reason() != null ? request.reason() : "Payment failed");
             }
 
             return mapToResponse(orderRepository.saveAndFlush(order));
@@ -405,6 +509,7 @@ public class OrderService {
                                             .stream()
                                             .map(item ->
                                                     new OrderItemResponse(
+                                                            item.getId(),
                                                             item.getProductId(),
                                                             item.getProductName(),
                                                             item.getSku(),

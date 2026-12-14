@@ -281,4 +281,38 @@ public class AuthService {
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
     }
+
+    // =========================
+// GRANT SELLER ROLE
+// =========================
+
+    @Transactional
+    public MessageResponse grantSellerRole(Long accountId) {
+
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Account not found"
+                ));
+
+        Role sellerRole = roleRepository.findByName("SELLER")
+                .orElseThrow(() -> new IllegalStateException(
+                        "SELLER role is missing"
+                ));
+
+        // Idempotent: adding an existing role changes nothing.
+        if (account.getRoles().contains(sellerRole)) {
+            return new MessageResponse(
+                    "Account already has SELLER role"
+            );
+        }
+
+        account.getRoles().add(sellerRole);
+
+        accountRepository.save(account);
+
+        return new MessageResponse(
+                "SELLER role granted successfully"
+        );
+    }
 }

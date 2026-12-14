@@ -48,4 +48,8 @@ public interface ProductRepository
             @Param("status") ProductStatus status,
             Pageable pageable
     );
+    Optional<Product> findByIdAndSellerId(
+            Long id,
+            Long sellerId
+    );
 }

@@ -93,8 +93,10 @@ public class SecurityConfig {
                         )
                 )
 
+
                 .authorizeHttpRequests(auth -> auth
 
+                        // Public product and category reads.
                         .requestMatchers(
                                 org.springframework.http.HttpMethod.GET,
                                 "/api/v1/products",
@@ -105,11 +107,31 @@ public class SecurityConfig {
 
                         .requestMatchers("/actuator/health").permitAll()
 
+                        // Create product.
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.POST,
+                                "/api/v1/products"
+                        ).hasAnyRole("SELLER", "ADMIN")
+
+                        // Update product.
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.PUT,
+                                "/api/v1/products/**"
+                        ).hasAnyRole("SELLER", "ADMIN")
+
+                        // Delete product.
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.DELETE,
+                                "/api/v1/products/**"
+                        ).hasAnyRole("SELLER", "ADMIN")
+
+                        // All remaining API management endpoints.
                         .requestMatchers("/api/v1/**")
                         .hasRole("ADMIN")
 
                         .anyRequest().authenticated()
                 )
+
 
                 .oauth2ResourceServer(oauth2 ->
                         oauth2.jwt(jwt ->

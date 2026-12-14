@@ -11,6 +11,8 @@ import org.springframework.data.web.PageableDefault;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -69,21 +71,60 @@ public class ProductController {
 
     @PostMapping
     public ResponseEntity<Response> create(
+
+            @AuthenticationPrincipal Jwt jwt,
+
             @Valid @RequestBody CreateRequest request) {
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(productService.create(request));
+                .body(
+                        productService.create(
+                                request,
+                                jwt.getTokenValue()
+                        )
+                );
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<Response> update(
+
             @PathVariable Long id,
+
+            @AuthenticationPrincipal Jwt jwt,
+
             @Valid @RequestBody UpdateRequest request) {
 
+        boolean isAdmin = jwt.getClaimAsStringList("roles") != null
+                && jwt.getClaimAsStringList("roles").contains("ADMIN");
+
         return ResponseEntity.ok(
-                productService.update(id, request)
+                productService.update(
+                        id,
+                        request,
+                        jwt.getTokenValue(),
+                        isAdmin
+                )
         );
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(
+
+            @PathVariable Long id,
+
+            @AuthenticationPrincipal Jwt jwt) {
+
+        boolean isAdmin = jwt.getClaimAsStringList("roles") != null
+                && jwt.getClaimAsStringList("roles").contains("ADMIN");
+
+        productService.delete(
+                id,
+                jwt.getTokenValue(),
+                isAdmin
+        );
+
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/status")
@@ -98,4 +139,6 @@ public class ProductController {
                 )
         );
     }
+
+
 }

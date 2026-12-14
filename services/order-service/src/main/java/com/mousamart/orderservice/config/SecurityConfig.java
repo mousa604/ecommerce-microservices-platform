@@ -14,6 +14,8 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
@@ -63,9 +65,30 @@ public class SecurityConfig {
     }
 
     @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+
+        JwtGrantedAuthoritiesConverter authoritiesConverter =
+                new JwtGrantedAuthoritiesConverter();
+
+        authoritiesConverter.setAuthoritiesClaimName("roles");
+        authoritiesConverter.setAuthorityPrefix("ROLE_");
+
+        JwtAuthenticationConverter converter =
+                new JwtAuthenticationConverter();
+
+        converter.setJwtGrantedAuthoritiesConverter(
+                authoritiesConverter
+        );
+
+        return converter;
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtDecoder jwtDecoder) throws Exception {
+            JwtDecoder jwtDecoder,
+            JwtAuthenticationConverter jwtAuthenticationConverter)
+            throws Exception {
 
         http
                 .csrf(csrf -> csrf.disable())
@@ -80,18 +103,43 @@ public class SecurityConfig {
 
                         .requestMatchers("/actuator/health")
                         .permitAll()
-                        .requestMatchers("/api/v1/orders/internal/**").permitAll()
 
-                        .requestMatchers("/api/v1/orders/**")
-                        .authenticated()
+                        // Internal communication.
+                        .requestMatchers(
+                                "/api/v1/orders/internal/**"
+                        ).permitAll()
+
+                        // Checkout.
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.POST,
+                                "/api/v1/orders/checkout"
+                        ).hasAnyRole(
+                                "CUSTOMER",
+                                "SELLER",
+                                "ADMIN"
+                        )
+
+                        // Read current user's orders.
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.GET,
+                                "/api/v1/orders",
+                                "/api/v1/orders/**"
+                        ).hasAnyRole(
+                                "CUSTOMER",
+                                "SELLER",
+                                "ADMIN"
+                        )
 
                         .anyRequest()
-                        .authenticated()
+                        .denyAll()
                 )
 
                 .oauth2ResourceServer(oauth ->
-                        oauth.jwt(jwt ->
-                                jwt.decoder(jwtDecoder)
+                        oauth.jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(
+                                        jwtAuthenticationConverter
+                                )
                         )
                 );
 

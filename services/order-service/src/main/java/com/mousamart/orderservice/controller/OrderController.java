@@ -67,16 +67,20 @@ public class OrderController {
         );
     }
 
-
     private void validateInternalKey(String suppliedKey) {
 
-        if (suppliedKey == null ||
-                !java.security.MessageDigest.isEqual(
-                        internalServiceKey.getBytes(
-                                java.nio.charset.StandardCharsets.UTF_8),
-                        suppliedKey.getBytes(
-                                java.nio.charset.StandardCharsets.UTF_8)
-                )) {
+        if (suppliedKey == null
+                || suppliedKey.isBlank()
+                || internalServiceKey == null
+                || internalServiceKey.isBlank()
+                || !java.security.MessageDigest.isEqual(
+                internalServiceKey.getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                ),
+                suppliedKey.getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                )
+        )) {
 
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
@@ -87,7 +91,10 @@ public class OrderController {
 
     @PostMapping("/internal/{orderId}/payment-result")
     public OrderResponse paymentResult(
-            @RequestHeader("X-Internal-Service-Key") String key,
+            @RequestHeader(
+                    value = "X-Internal-Service-Key",
+                    required = false
+            ) String key,
             @PathVariable Long orderId,
             @Valid @RequestBody PaymentResultRequest request) {
 

@@ -6,5 +6,6 @@ public enum SagaStatus {
     INVENTORY_RESERVED,
     PAYMENT_PENDING,
     COMPLETED,
-    FAILED
+    FAILED,
+    COMPENSATION_PENDING
 }

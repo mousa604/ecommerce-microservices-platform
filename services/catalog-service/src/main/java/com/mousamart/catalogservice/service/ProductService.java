@@ -1,5 +1,6 @@
 package com.mousamart.catalogservice.service;
 
+import com.mousamart.catalogservice.client.SellerClient;
 import com.mousamart.catalogservice.dto.ProductDtos.*;
 import com.mousamart.catalogservice.entity.*;
 import com.mousamart.catalogservice.repository.CategoryRepository;
@@ -10,6 +11,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -22,13 +25,15 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
+    private final SellerClient sellerClient;
 
     public ProductService(
             ProductRepository productRepository,
-            CategoryRepository categoryRepository) {
+            CategoryRepository categoryRepository, SellerClient sellerClient) {
 
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
+        this.sellerClient = sellerClient;
     }
 
     // =========================
@@ -97,12 +102,61 @@ public class ProductService {
     // =========================
 
     @Transactional
-    public Response create(CreateRequest request) {
+    public Response create(
+            CreateRequest request,
+            String accessToken) {
 
+        // 1. Get the approved seller from Seller Service.
+        SellerClient.SellerProfile sellerProfile;
+
+        try {
+
+            sellerProfile = sellerClient.getCurrentSeller(accessToken);
+
+        } catch (HttpClientErrorException.NotFound exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Seller profile not found",
+                    exception
+            );
+
+        } catch (RestClientException exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Could not communicate with Seller Service",
+                    exception
+            );
+        }
+
+        // 2. Validate seller response.
+        if (sellerProfile == null || sellerProfile.id() == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Invalid response from Seller Service"
+            );
+        }
+
+        // 3. Only approved sellers can create products.
+        if (!"APPROVED".equalsIgnoreCase(sellerProfile.status())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Only approved sellers can create products"
+            );
+        }
+
+        // 4. Get seller ID from Seller Service.
+        Long sellerId = sellerProfile.id();
+
+        // 5. Validate category.
         Category category = getActiveCategory(request.categoryId());
 
+        // 6. Check SKU uniqueness for this seller.
         if (productRepository.existsBySellerIdAndSku(
-                request.sellerId(),
+                sellerId,
                 request.sku())) {
 
             throw new ResponseStatusException(
@@ -111,14 +165,16 @@ public class ProductService {
             );
         }
 
+        // 7. Generate product slug.
         String slug = generateSlug(request.name());
 
         if (productRepository.existsBySlug(slug)) {
             slug = slug + "-" + System.nanoTime();
         }
 
+        // 8. Create product using trusted seller ID.
         Product product = new Product(
-                request.sellerId(),
+                sellerId,
                 category,
                 request.name().trim(),
                 slug,
@@ -128,8 +184,10 @@ public class ProductService {
                 request.currency()
         );
 
+        // 9. Add product images.
         addImages(product, request.images());
 
+        // 10. Save product.
         Product savedProduct = productRepository.save(product);
 
         return toResponse(savedProduct);
@@ -139,23 +197,91 @@ public class ProductService {
     // UPDATE PRODUCT
     // =========================
 
+
     @Transactional
-    public Response update(Long id, UpdateRequest request) {
+    public Response update(
+            Long id,
+            UpdateRequest request,
+            String accessToken,
+            boolean isAdmin) {
 
-        Product product = productRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Product not found"
-                ));
+        Product product;
 
+        // 1. ADMIN can update any product.
+        if (isAdmin) {
+
+            product = productRepository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Product not found"
+                    ));
+
+        } else {
+
+            // 2. Get current seller from Seller Service.
+            SellerClient.SellerProfile sellerProfile;
+
+            try {
+
+                sellerProfile = sellerClient.getCurrentSeller(accessToken);
+
+            } catch (HttpClientErrorException.NotFound exception) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Seller profile not found",
+                        exception
+                );
+
+            } catch (RestClientException exception) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Could not communicate with Seller Service",
+                        exception
+                );
+            }
+
+            // 3. Validate seller response.
+            if (sellerProfile == null || sellerProfile.id() == null) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Invalid response from Seller Service"
+                );
+            }
+
+            // 4. Only approved sellers can update products.
+            if (!"APPROVED".equalsIgnoreCase(sellerProfile.status())) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Only approved sellers can update products"
+                );
+            }
+
+            // 5. Find product owned by current seller.
+            product = productRepository.findByIdAndSellerId(
+                            id,
+                            sellerProfile.id()
+                    )
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Product not found"
+                    ));
+        }
+
+        // 6. Validate category.
         Category category = getActiveCategory(request.categoryId());
 
+        // 7. Generate new slug.
         String slug = generateSlug(request.name());
 
         if (productRepository.existsBySlugAndIdNot(slug, id)) {
             slug = slug + "-" + product.getId();
         }
 
+        // 8. Update product details.
         product.updateDetails(
                 category,
                 request.name().trim(),
@@ -165,12 +291,92 @@ public class ProductService {
                 request.currency()
         );
 
+        // 9. Replace product images.
         product.clearImages();
+        productRepository.flush();
 
         addImages(product, request.images());
 
         return toResponse(product);
     }
+
+    @Transactional
+    public void delete(
+            Long id,
+            String accessToken,
+            boolean isAdmin) {
+
+        Product product;
+
+        // 1. ADMIN can delete any product.
+        if (isAdmin) {
+
+            product = productRepository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Product not found"
+                    ));
+
+        } else {
+
+            // 2. Get current seller from Seller Service.
+            SellerClient.SellerProfile sellerProfile;
+
+            try {
+
+                sellerProfile = sellerClient.getCurrentSeller(accessToken);
+
+            } catch (HttpClientErrorException.NotFound exception) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Seller profile not found",
+                        exception
+                );
+
+            } catch (RestClientException exception) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Could not communicate with Seller Service",
+                        exception
+                );
+            }
+
+            // 3. Validate seller response.
+            if (sellerProfile == null || sellerProfile.id() == null) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Invalid response from Seller Service"
+                );
+            }
+
+            // 4. Only approved sellers can delete products.
+            if (!"APPROVED".equalsIgnoreCase(sellerProfile.status())) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Only approved sellers can delete products"
+                );
+            }
+
+            // 5. Find product owned by current seller.
+            product = productRepository.findByIdAndSellerId(
+                            id,
+                            sellerProfile.id()
+                    )
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Product not found"
+                    ));
+        }
+
+        // 6. Delete product.
+        productRepository.delete(product);
+    }
+
+
 
     // =========================
     // CHANGE STATUS

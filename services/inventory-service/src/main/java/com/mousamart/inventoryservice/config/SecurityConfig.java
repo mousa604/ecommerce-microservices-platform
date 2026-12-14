@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
@@ -57,35 +58,26 @@ public class SecurityConfig {
     }
 
     @Bean
-    public Converter<Jwt, ? extends AbstractAuthenticationToken>
-    jwtAuthenticationConverter() {
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+
+        JwtGrantedAuthoritiesConverter authoritiesConverter =
+                new JwtGrantedAuthoritiesConverter();
+
+        authoritiesConverter.setAuthoritiesClaimName("roles");
+        authoritiesConverter.setAuthorityPrefix("ROLE_");
 
         JwtAuthenticationConverter converter =
                 new JwtAuthenticationConverter();
 
-        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-
-            List<String> roles = jwt.getClaimAsStringList("roles");
-
-            if (roles == null) {
-                return List.of();
-            }
-
-            return roles.stream().<GrantedAuthority>
-                    map(role -> new SimpleGrantedAuthority(
-                            "ROLE_" + role
-                    ))
-                    .toList();
-        });
+        converter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
 
         return converter;
     }
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http,
-            Converter<Jwt, ? extends AbstractAuthenticationToken>
-                    jwtAuthenticationConverter) throws Exception {
+            HttpSecurity http,JwtDecoder jwtDecoder,
+            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
 
         http
                 .csrf(csrf -> csrf.disable())
@@ -97,24 +89,35 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/inventory/internal/v1/inventory/**").permitAll()
 
+                        .requestMatchers("/actuator/health")
+                        .permitAll()
+
+                        // Internal service endpoints.
+                        .requestMatchers(
+                                "/api/v1/inventory/internal/v1/inventory/**"
+                        ).permitAll()
+
+                        // Public inventory reads.
                         .requestMatchers(
                                 org.springframework.http.HttpMethod.GET,
                                 "/api/v1/inventory/**"
                         ).permitAll()
 
-                        .requestMatchers("/actuator/health").permitAll()
+                        // Admin inventory management.
+                        .requestMatchers(
+                                "/api/v1/inventory/**"
+                        ).hasRole("ADMIN")
 
-                        .requestMatchers("/api/v1/**")
-                        .hasRole("ADMIN")
+                        .anyRequest()
+                        .denyAll()
 
-                        .anyRequest().authenticated()
                 )
 
-                .oauth2ResourceServer(oauth2 ->
-                        oauth2.jwt(jwt ->
-                                jwt.jwtAuthenticationConverter(
+                .oauth2ResourceServer(oauth ->
+                        oauth.jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(
                                         jwtAuthenticationConverter
                                 )
                         )

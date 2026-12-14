@@ -7,9 +7,6 @@ public enum OrderStatus {
     CONFIRMED,
     PAYMENT_FAILED,
     CANCELLED,
-    PROCESSING,
-    SHIPPED,
-    DELIVERED,
-    REFUND_PENDING,
-    REFUNDED
+
+
 }

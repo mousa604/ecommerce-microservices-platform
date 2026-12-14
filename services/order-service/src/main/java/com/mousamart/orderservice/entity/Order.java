@@ -158,23 +158,79 @@ public class Order {
         updatedAt = LocalDateTime.now();
     }
 
-    public Long getId() { return id; }
-    public String getAccountId() { return accountId; }
-    public String getOrderNumber() { return orderNumber; }
-    public String getIdempotencyKey() { return idempotencyKey; }
-    public BigDecimal getSubtotal() { return subtotal; }
-    public BigDecimal getShippingFee() { return shippingFee; }
-    public BigDecimal getDiscount() { return discount; }
-    public BigDecimal getTotalAmount() { return totalAmount; }
-    public String getCurrency() { return currency; }
-    public OrderStatus getStatus() { return status; }
-    public Map<String, Object> getShippingAddressSnapshot() { return shippingAddressSnapshot; }
-    public SagaStatus getSagaStatus() { return sagaStatus; }
-    public String getCurrentStep() { return currentStep; }
-    public String getReservationKey() { return reservationKey; }
-    public String getFailureReason() { return failureReason; }
-    public List<SellerOrder> getSellerOrders() { return sellerOrders; }
-    public List<OrderStatusHistory> getStatusHistory() { return statusHistory; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public Long getId() {
+        return id;
+    }
+
+    public String getAccountId() {
+        return accountId;
+    }
+
+    public String getOrderNumber() {
+        return orderNumber;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public BigDecimal getSubtotal() {
+        return subtotal;
+    }
+
+    public BigDecimal getShippingFee() {
+        return shippingFee;
+    }
+
+    public BigDecimal getDiscount() {
+        return discount;
+    }
+
+    public BigDecimal getTotalAmount() {
+        return totalAmount;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public OrderStatus getStatus() {
+        return status;
+    }
+
+    public Map<String, Object> getShippingAddressSnapshot() {
+        return shippingAddressSnapshot;
+    }
+
+    public SagaStatus getSagaStatus() {
+        return sagaStatus;
+    }
+
+    public String getCurrentStep() {
+        return currentStep;
+    }
+
+    public String getReservationKey() {
+        return reservationKey;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
+    }
+
+    public List<SellerOrder> getSellerOrders() {
+        return sellerOrders;
+    }
+
+    public List<OrderStatusHistory> getStatusHistory() {
+        return statusHistory;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
 }

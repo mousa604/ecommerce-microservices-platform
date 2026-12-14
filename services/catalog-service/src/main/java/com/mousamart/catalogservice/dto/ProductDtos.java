@@ -28,9 +28,6 @@ public final class ProductDtos {
 
     public record CreateRequest(
 
-            @NotNull
-            @Positive
-            Long sellerId,
 
             @NotNull
             Long categoryId,

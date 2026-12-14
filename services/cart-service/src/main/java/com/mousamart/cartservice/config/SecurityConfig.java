@@ -108,7 +108,11 @@ public class SecurityConfig {
                         .permitAll()
 
                         .requestMatchers("/api/v1/cart/**")
-                        .authenticated()
+                        .hasAnyRole(
+                                "CUSTOMER",
+                                "SELLER",
+                                "ADMIN"
+                        )
 
                         .anyRequest()
                         .authenticated()

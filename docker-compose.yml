@@ -1,0 +1,245 @@
+name: mousamart
+
+x-app-env: &app-env
+  CONFIG_SERVER_URL: http://config-server:8888
+  EUREKA_URL: http://discovery-server:8761/eureka/
+  DB_HOST: mysql
+  DB_USERNAME: ${DB_USERNAME:-root}
+  DB_PASSWORD: ${DB_PASSWORD:?اكتب DB_PASSWORD في ملف .env}
+  MOUSAMART_JWT_SECRET: ${MOUSAMART_JWT_SECRET:?اكتب MOUSAMART_JWT_SECRET في ملف .env}
+  MOUSAMART_INTERNAL_SERVICE_KEY: ${MOUSAMART_INTERNAL_SERVICE_KEY:?اكتب MOUSAMART_INTERNAL_SERVICE_KEY في ملف .env}
+  SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
+
+
+x-rabbit-env: &rabbit-env
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-mousamart}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?اكتب RABBITMQ_PASSWORD في ملف .env}
+
+x-app-base: &app-base
+  restart: unless-stopped
+  mem_limit: 512m
+  depends_on:
+    mysql:
+      condition: service_healthy
+    config-server:
+      condition: service_healthy
+    discovery-server:
+      condition: service_healthy
+
+x-app-healthcheck: &app-healthcheck
+  test: ["CMD-SHELL", "curl -fs http://localhost:$${SERVER_PORT}/actuator/health || exit 1"]
+  interval: 15s
+  timeout: 5s
+  retries: 10
+  start_period: 70s
+
+services:
+
+  mysql:
+    image: mysql:8.4
+    container_name: mm-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?اكتب DB_PASSWORD في ملف .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "3307:3306"      # 3307 عشان ما يتعارضش مع الـ MySQL المحلي بتاعك
+    healthcheck:
+      # -h 127.0.0.1 مهم: بيمنع إن الـ healthcheck ينجح قبل ما scripts الـ init تخلص
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: mm-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-mousamart}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?اكتب RABBITMQ_PASSWORD في ملف .env}
+    ports:
+      - "5672:5672"
+      - "15672:15672"    # لوحة التحكم
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  discovery-server:
+    build: ./infrastructure/discovery-server
+    image: mousamart/discovery-server
+    container_name: mm-discovery
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8761/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  config-server:
+    build: ./infrastructure/config-server
+    image: mousamart/config-server
+    container_name: mm-config
+    environment:
+      CONFIG_REPO_PATH: file:/config-repo
+    volumes:
+      - ./config-repo:/config-repo:ro
+    ports:
+      - "8888:8888"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8888/user-service/default"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------------- API Gateway (المدخل الوحيد من بره) ----------------
+  api-gateway:
+    <<: *app-base
+    build: ./infrastructure/api-gateway
+    image: mousamart/api-gateway
+    environment:
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      MOUSAMART_JWT_SECRET: ${MOUSAMART_JWT_SECRET}
+      SERVER_PORT: "8080"
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
+
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck: *app-healthcheck
+
+  # ---------------- Services ----------------
+  identity-service:
+    <<: *app-base
+    build: ./services/identity-service
+    image: mousamart/identity-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8081"
+    healthcheck: *app-healthcheck
+
+  catalog-service:
+    <<: *app-base
+    build: ./services/catalog-service
+    image: mousamart/catalog-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8082"
+      SELLER_SERVICE_URL: http://seller-service:8089
+    healthcheck: *app-healthcheck
+
+  inventory-service:
+    <<: *app-base
+    build: ./services/inventory-service
+    image: mousamart/inventory-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8083"
+    healthcheck: *app-healthcheck
+
+  cart-service:
+    <<: *app-base
+    build: ./services/cart-service
+    image: mousamart/cart-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8084"
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      INVENTORY_SERVICE_URL: http://inventory-service:8083
+    healthcheck: *app-healthcheck
+
+  order-service:
+    <<: *app-base
+    build: ./services/order-service
+    image: mousamart/order-service
+    environment:
+      <<: [*app-env, *rabbit-env]
+      SERVER_PORT: "8085"
+      CART_SERVICE_URL: http://cart-service:8084
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      INVENTORY_SERVICE_URL: http://inventory-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8086
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    healthcheck: *app-healthcheck
+
+  payment-service:
+    <<: *app-base
+    build: ./services/payment-service
+    image: mousamart/payment-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8086"
+      ORDER_SERVICE_URL: http://order-service:8085
+    healthcheck: *app-healthcheck
+
+  notification-service:
+    <<: *app-base
+    build: ./services/notification-service
+    image: mousamart/notification-service
+    environment:
+      <<: [*app-env, *rabbit-env]
+      SERVER_PORT: "8087"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    healthcheck: *app-healthcheck
+
+  review-service:
+    <<: *app-base
+    build: ./services/review-service
+    image: mousamart/review-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8088"
+      ORDER_SERVICE_URL: http://order-service:8085
+    healthcheck: *app-healthcheck
+
+  seller-service:
+    <<: *app-base
+    build: ./services/seller-service
+    image: mousamart/seller-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8089"
+      IDENTITY_SERVICE_URL: http://identity-service:8081
+    healthcheck: *app-healthcheck
+
+  user-service:
+    <<: *app-base
+    build: ./services/user-service
+    image: mousamart/user-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: "8090"
+    healthcheck: *app-healthcheck
+volumes:
+  mysql-data:

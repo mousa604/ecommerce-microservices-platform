@@ -1,0 +1,77 @@
+server:
+  port: 8085
+
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/order_db?useSSL=false&serverTimezone=UTC
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: 5672
+    username: ${RABBITMQ_USERNAME:mousamart}
+    password: ${RABBITMQ_PASSWORD}
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 5s
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    open-in-view: false
+
+app:
+  security:
+    jwt-secret: ${MOUSAMART_JWT_SECRET}
+    jwt-issuer: mousamart-identity
+    internal-service-key: ${MOUSAMART_INTERNAL_SERVICE_KEY}
+
+  clients:
+    cart-base-url: ${CART_SERVICE_URL:http://localhost:8084}
+    catalog-base-url: ${CATALOG_SERVICE_URL:http://localhost:8082}
+    inventory-base-url: ${INVENTORY_SERVICE_URL:http://localhost:8083}
+    payment-base-url: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+
+  retry:
+    inventory:
+      max-attempts: 3
+      wait-duration: 500ms
+
+  circuit-breaker:
+    inventory:
+      sliding-window-size: 10
+      minimum-number-of-calls: 5
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 10s
+      permitted-number-of-calls-in-half-open-state: 1
+
+  saga:
+    compensation-reconciliation-delay: 30000
+
+  order:
+    default-shipping-fee: 0.00
+
+eureka:
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include:
+          - health
+          - info
+
+  endpoint:
+    health:
+      show-details: never

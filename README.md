@@ -192,12 +192,6 @@ The full list is in [docs/architecture.md](docs/architecture.md). The main ones:
 - **Mock payment provider.** There is no real payment gateway; the payment service simulates provider results.
 - **Known limitations:** internal endpoints are protected by a shared key and are reachable through the gateway route patterns, and the services share one MySQL account. Blocking `/internal/**` at the gateway and using one database user per service are the next hardening steps.
 
-## Roadmap
-
-- [ ] Block `/internal/**` at the gateway and use a separate database user per service
-- [ ] Cloud deployment (the images are already built and pushed by CI)
-- [ ] Distributed tracing and metrics (Micrometer, Prometheus, Grafana)
-- [ ] Unit and integration tests for the business logic beyond the context tests
 
 ## Author
 

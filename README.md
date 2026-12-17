@@ -44,7 +44,7 @@ More diagrams (service dependencies, checkout sequence, order state machine, sec
 
 ## Tech stack
 
-Java 21 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Config, Eureka, LoadBalancer) · Spring Security (OAuth2 resource server, JWT) · Spring Data JPA / Hibernate · MySQL 8.4 · RabbitMQ · Resilience4j · springdoc-openapi · Docker / Docker Compose · GitHub Actions · JUnit 5 + Testcontainers
+Java 21 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Config, Eureka, LoadBalancer) · Spring Security (OAuth2 resource server, JWT) · Spring Data JPA / Hibernate · MySQL 8.4 · RabbitMQ · Resilience4j · Docker / Docker Compose · GitHub Actions · JUnit 5 + Testcontainers
 
 ## Getting started
 
@@ -78,7 +78,6 @@ Containers start in dependency order: MySQL and RabbitMQ, then Config Server, Di
 | URL | What |
 |---|---|
 | http://localhost:8080 | API Gateway (all API calls) |
-| http://localhost:8080/swagger-ui.html | Swagger UI with all 10 services |
 | http://localhost:8761 | Eureka dashboard |
 | http://localhost:15672 | RabbitMQ management UI |
 
@@ -106,7 +105,6 @@ docker compose down -v         # also delete the MySQL volume
 
 ## API documentation
 
-- **Swagger UI:** `http://localhost:8080/swagger-ui.html`. Use **Authorize** with an access token from the login response.
 - **Postman:** import [`docs/postman/MousaMart.postman_collection.json`](docs/postman/MousaMart.postman_collection.json) and [`docs/postman/MousaMart-local.postman_environment.json`](docs/postman/MousaMart-local.postman_environment.json). Login stores the tokens and each request saves the ids that the next one needs.
 
 ### Endpoint overview
@@ -180,7 +178,7 @@ MousaMart/
 │   └── order-service/      payment-service/   notification-service/   review-service/
 ├── config-repo/            # per-service configuration served by Config Server
 ├── docker/mysql-init/      # one schema script per database
-├── docs/                   # architecture, database diagrams, Postman collection
+├── docs/
 ├── docker-compose.yml
 └── .env.example
 ```

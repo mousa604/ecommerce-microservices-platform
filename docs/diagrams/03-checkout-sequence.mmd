@@ -1,0 +1,46 @@
+sequenceDiagram
+    autonumber
+    actor C as Client
+    participant GW as API Gateway
+    participant O as Order
+    participant CA as Cart
+    participant CT as Catalog
+    participant I as Inventory
+    participant P as Payment
+    participant MQ as RabbitMQ
+    participant N as Notification
+
+    C->>GW: POST /api/v1/orders/checkout<br/>(JWT + Idempotency-Key)
+    GW->>O: forward (JWT verified)
+    O->>O: same Idempotency-Key already used?
+    O->>CA: GET /api/v1/cart
+    O->>CT: GET /api/v1/products/{id} per item
+    O->>O: validate products, split by seller,<br/>save order PENDING (saga STARTED)
+    O->>I: reserve stock (reservationKey = order number)<br/>retry + circuit breaker
+
+    alt reservation fails
+        O->>I: release (compensation)
+        O-->>C: CANCELLED, or COMPENSATION_PENDING if release unconfirmed
+    else stock reserved
+        O->>O: PENDING_PAYMENT (saga PAYMENT_PENDING)
+        O->>P: POST /internal/v1/payments (X-Internal-Service-Key)
+        O->>CA: DELETE /api/v1/cart (best effort)
+        O-->>C: order PENDING_PAYMENT
+    end
+
+    Note over P: payment provider result (mock)
+    P->>O: POST /api/v1/orders/internal/{id}/payment-result
+
+    alt SUCCESS
+        O->>I: commit reservation
+        O->>O: CONFIRMED (saga COMPLETED)
+        O-)MQ: notification.order.confirmed
+    else FAILED
+        O->>I: release reservation
+        O->>O: PAYMENT_FAILED (saga FAILED)
+        O-)MQ: notification.payment.failed
+    else UNKNOWN
+        Note over O,I: stock is kept, never released on an unknown result
+    end
+
+    MQ-)N: consume, idempotent via processed_events

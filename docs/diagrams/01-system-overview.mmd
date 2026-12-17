@@ -1,0 +1,17 @@
+flowchart LR
+    client([Web / Mobile client])
+    gw["<b>API Gateway</b> :8080<br/>JWT validation · routing · CORS"]
+    svc["<b>10 business services</b><br/>identity · user · seller · catalog · inventory<br/>cart · order · payment · notification · review"]
+
+    cfg["Config Server :8888<br/>reads config-repo"]
+    eureka["Discovery Server :8761<br/>Eureka"]
+    mq{{"RabbitMQ<br/>events + dead-letter queue"}}
+    db[("MySQL 8.4<br/>one database per service")]
+
+    client -->|HTTPS + JWT| gw
+    gw -->|"lb:// routes"| svc
+    gw -.->|service lookup| eureka
+    svc -.->|fetch config| cfg
+    svc -.->|register| eureka
+    svc -->|own schema| db
+    svc -.->|async events| mq

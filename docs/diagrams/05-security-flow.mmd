@@ -1,0 +1,12 @@
+flowchart LR
+    c([Client])
+    id["Identity Service<br/>issues HS256 JWT<br/>issuer: mousamart-identity"]
+    gw["API Gateway<br/>validates JWT"]
+    svc["Business services<br/>validate JWT again<br/>roles mapped to ROLE_*"]
+    internal["Internal endpoints<br/>guarded by<br/>X-Internal-Service-Key"]
+
+    c -->|"1. register / login"| id
+    id -->|"2. access + refresh token"| c
+    c -->|"3. Authorization: Bearer"| gw
+    gw -->|"4. forward"| svc
+    svc -->|"5. service-to-service"| internal

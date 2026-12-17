@@ -1,0 +1,20 @@
+stateDiagram-v2
+    direction TB
+    [*] --> PENDING: order created (saga STARTED)
+
+    PENDING --> PENDING_PAYMENT: stock reserved
+    PENDING --> CANCELLED: reservation failed, stock released
+    PENDING --> PENDING: release unconfirmed (saga COMPENSATION_PENDING)
+
+    PENDING_PAYMENT --> CONFIRMED: payment SUCCESS, stock committed
+    PENDING_PAYMENT --> PAYMENT_FAILED: payment FAILED, stock released
+    PENDING_PAYMENT --> PENDING_PAYMENT: payment UNKNOWN, stock kept
+
+    CONFIRMED --> [*]
+    CANCELLED --> [*]
+    PAYMENT_FAILED --> [*]
+
+    note right of PENDING
+        A scheduled reconciliation job retries the release
+        for COMPENSATION_PENDING orders, then CANCELLED (saga FAILED)
+    end note

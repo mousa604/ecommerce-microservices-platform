@@ -1,0 +1,25 @@
+flowchart LR
+    identity["Identity"]
+    seller["Seller"]
+    catalog["Catalog"]
+    inventory["Inventory"]
+    cart["Cart"]
+    order["Order<br/>saga orchestrator"]
+    payment["Payment"]
+    review["Review"]
+    notification["Notification"]
+    mq{{"RabbitMQ"}}
+    user["User"]
+
+    seller -->|"grant SELLER role"| identity
+    catalog -->|"verify seller"| seller
+    cart -->|"product info"| catalog
+    cart -->|"stock info"| inventory
+    order -->|"read / clear cart"| cart
+    order -->|"product + price"| catalog
+    order -->|"reserve / commit / release<br/>retry + circuit breaker"| inventory
+    order -->|"create payment"| payment
+    payment -->|"payment result"| order
+    review -->|"verify purchase"| order
+    order -.->|"ORDER_CONFIRMED<br/>PAYMENT_FAILED"| mq
+    mq -.-> notification

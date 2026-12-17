@@ -1,0 +1,13 @@
+erDiagram
+    sellers {
+        bigint id PK
+        bigint account_id UK "-> identity_db.accounts (no FK, other service)"
+        varchar(150) store_name
+        text description
+        varchar(255) contact_email
+        varchar(30) phone
+        varchar(30) status
+        varchar(1000) rejection_reason
+        datetime created_at
+        datetime updated_at
+    }

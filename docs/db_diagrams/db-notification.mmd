@@ -1,0 +1,30 @@
+erDiagram
+    notifications {
+        bigint id PK
+        varchar(100) event_id UK
+        varchar(100) account_id "-> identity_db.accounts (no FK, other service)"
+        varchar(50) event_type
+        varchar(200) title
+        varchar(1000) message
+        bigint reference_id
+        boolean is_read
+        datetime created_at
+        datetime read_at
+    }
+    notification_deliveries {
+        bigint id PK
+        bigint notification_id FK
+        varchar(30) channel
+        varchar(255) recipient
+        varchar(30) status
+        int attempt_count
+        varchar(500) failure_reason
+        datetime created_at
+        datetime sent_at
+    }
+    processed_events {
+        varchar(100) event_id PK
+        varchar(50) event_type
+        datetime processed_at
+    }
+    notifications ||--o{ notification_deliveries : "notification_id"

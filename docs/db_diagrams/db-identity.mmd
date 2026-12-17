@@ -1,0 +1,32 @@
+erDiagram
+    roles {
+        bigint id PK
+        varchar(50) name UK
+        varchar(255) description
+    }
+    accounts {
+        bigint id PK
+        varchar(255) email UK
+        varchar(255) password_hash
+        boolean enabled
+        boolean email_verified
+        datetime created_at
+        datetime updated_at
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint account_id FK
+        varchar(255) token_hash UK
+        varchar(100) token_family
+        datetime expires_at
+        datetime revoked_at
+        bigint replaced_by_token_id
+        datetime created_at
+    }
+    account_roles {
+        bigint account_id PK, FK
+        bigint role_id PK, FK
+    }
+    accounts ||--o{ refresh_tokens : "account_id"
+    accounts ||--o{ account_roles : "account_id"
+    roles ||--o{ account_roles : "role_id"

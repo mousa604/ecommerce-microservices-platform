@@ -1,0 +1,36 @@
+erDiagram
+    products {
+        bigint id PK
+        bigint seller_id "-> seller_db.sellers (no FK, other service)"
+        bigint category_id FK
+        varchar(200) name
+        varchar(220) slug UK
+        varchar(100) sku
+        text description
+        decimal(19,2) price
+        varchar(3) currency
+        varchar(30) status
+        datetime created_at
+        datetime updated_at
+    }
+    categories {
+        bigint id PK
+        varchar(150) name
+        varchar(150) slug UK
+        varchar(500) description
+        bigint parent_id FK
+        boolean active
+        datetime created_at
+        datetime updated_at
+    }
+    product_images {
+        bigint id PK
+        bigint product_id FK
+        varchar(1000) image_url
+        boolean is_primary
+        int display_order
+        datetime created_at
+    }
+    categories ||--o{ products : "category_id"
+    categories |o--o{ categories : "parent_id"
+    products ||--o{ product_images : "product_id"

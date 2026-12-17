@@ -1,0 +1,32 @@
+erDiagram
+    stock_movements {
+        bigint id PK
+        bigint product_id "-> catalog_db.products (no FK, other service)"
+        varchar(30) movement_type
+        int quantity
+        varchar(100) reference_key
+        varchar(255) reason
+        datetime created_at
+    }
+    stock_reservations {
+        bigint id PK
+        varchar(100) reservation_key UK
+        varchar(20) status
+        datetime created_at
+        datetime updated_at
+    }
+    stock_reservation_items {
+        bigint id PK
+        bigint reservation_id FK
+        bigint product_id "-> catalog_db.products (no FK, other service)"
+        int quantity
+    }
+    inventory {
+        bigint id PK
+        bigint product_id UK "-> catalog_db.products (no FK, other service)"
+        int available_quantity
+        int reserved_quantity
+        datetime created_at
+        datetime updated_at
+    }
+    stock_reservations ||--o{ stock_reservation_items : "reservation_id"

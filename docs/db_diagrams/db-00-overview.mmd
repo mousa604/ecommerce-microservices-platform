@@ -1,0 +1,26 @@
+flowchart LR
+    identity[("identity_db")]
+    user[("user_db")]
+    seller[("seller_db")]
+    catalog[("catalog_db")]
+    inventory[("inventory_db")]
+    cart[("cart_db")]
+    order[("order_db")]
+    payment[("payment_db")]
+    notification[("notification_db")]
+    review[("review_db")]
+    cart -.->|"product_id"| catalog
+    cart -.->|"account_id"| identity
+    catalog -.->|"seller_id"| seller
+    inventory -.->|"product_id"| catalog
+    notification -.->|"account_id"| identity
+    order -.->|"product_id"| catalog
+    order -.->|"account_id"| identity
+    order -.->|"seller_id"| seller
+    payment -.->|"account_id"| identity
+    payment -.->|"order_id"| order
+    review -.->|"product_id"| catalog
+    review -.->|"account_id"| identity
+    review -.->|"order_id, order_item_id"| order
+    seller -.->|"account_id"| identity
+    user -.->|"account_id"| identity

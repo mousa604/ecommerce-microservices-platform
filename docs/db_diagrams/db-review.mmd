@@ -1,0 +1,15 @@
+erDiagram
+    reviews {
+        bigint id PK
+        varchar(100) account_id "-> identity_db.accounts (no FK, other service)"
+        bigint order_id "-> order_db.orders (no FK, other service)"
+        bigint order_item_id "-> order_db.order_items (no FK, other service)"
+        bigint product_id "-> catalog_db.products (no FK, other service)"
+        varchar(200) product_name
+        varchar(100) sku
+        int rating
+        varchar(2000) comment
+        varchar(30) status
+        datetime created_at
+        datetime updated_at
+    }

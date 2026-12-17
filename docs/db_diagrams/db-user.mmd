@@ -1,0 +1,27 @@
+erDiagram
+    user_profiles {
+        bigint id PK
+        bigint account_id UK "-> identity_db.accounts (no FK, other service)"
+        varchar(100) first_name
+        varchar(100) last_name
+        varchar(30) phone
+        datetime created_at
+        datetime updated_at
+    }
+    user_addresses {
+        bigint id PK
+        bigint profile_id FK
+        varchar(50) label
+        varchar(150) recipient_name
+        varchar(30) phone
+        varchar(255) address_line1
+        varchar(255) address_line2
+        varchar(100) city
+        varchar(100) state
+        varchar(30) postal_code
+        varchar(100) country
+        boolean default_address
+        datetime created_at
+        datetime updated_at
+    }
+    user_profiles ||--o{ user_addresses : "profile_id"

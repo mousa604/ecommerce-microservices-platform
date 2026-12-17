@@ -1,0 +1,16 @@
+erDiagram
+    cart_items {
+        bigint id PK
+        bigint cart_id FK
+        bigint product_id "-> catalog_db.products (no FK, other service)"
+        int quantity
+        datetime created_at
+        datetime updated_at
+    }
+    carts {
+        bigint id PK
+        varchar(100) account_id "-> identity_db.accounts (no FK, other service)"
+        datetime created_at
+        datetime updated_at
+    }
+    carts ||--o{ cart_items : "cart_id"

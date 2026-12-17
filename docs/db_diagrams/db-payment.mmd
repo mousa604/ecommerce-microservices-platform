@@ -1,0 +1,27 @@
+erDiagram
+    payments {
+        bigint id PK
+        bigint order_id UK "-> order_db.orders (no FK, other service)"
+        varchar(255) account_id "-> identity_db.accounts (no FK, other service)"
+        decimal(19,2) amount
+        varchar(3) currency
+        varchar(255) status
+        varchar(255) provider
+        datetime created_at
+        datetime updated_at
+    }
+    payment_attempts {
+        bigint id PK
+        bigint payment_id FK
+        int attempt_number
+        varchar(255) provider
+        varchar(255) provider_reference
+        decimal(19,2) amount
+        varchar(3) currency
+        varchar(255) status
+        varchar(500) failure_reason
+        varchar(255) idempotency_key UK
+        datetime created_at
+        datetime updated_at
+    }
+    payments ||--o{ payment_attempts : "payment_id"

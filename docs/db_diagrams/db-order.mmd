@@ -1,0 +1,50 @@
+erDiagram
+    orders {
+        bigint id PK
+        varchar(255) account_id "-> identity_db.accounts (no FK, other service)"
+        varchar(255) order_number UK
+        varchar(255) idempotency_key UK
+        decimal(19,2) subtotal
+        decimal(19,2) shipping_fee
+        decimal(19,2) discount
+        decimal(19,2) total_amount
+        varchar(3) currency
+        varchar(255) status
+        json shipping_address_snapshot
+        varchar(255) saga_status
+        varchar(255) current_step
+        varchar(255) reservation_key
+        varchar(500) failure_reason
+        datetime created_at
+        datetime updated_at
+    }
+    order_status_history {
+        bigint id PK
+        bigint order_id FK
+        varchar(255) old_status
+        varchar(255) new_status
+        varchar(255) reason
+        datetime changed_at
+    }
+    seller_orders {
+        bigint id PK
+        bigint order_id FK
+        bigint seller_id "-> seller_db.sellers (no FK, other service)"
+        varchar(255) status
+        decimal(19,2) shipping_fee
+        datetime created_at
+    }
+    order_items {
+        bigint id PK
+        bigint seller_order_id FK
+        bigint product_id "-> catalog_db.products (no FK, other service)"
+        varchar(255) product_name
+        varchar(255) sku
+        decimal(19,2) unit_price
+        int quantity
+        decimal(19,2) line_total
+        varchar(255) status
+    }
+    orders ||--o{ order_status_history : "order_id"
+    orders ||--o{ seller_orders : "order_id"
+    seller_orders ||--o{ order_items : "seller_order_id"
